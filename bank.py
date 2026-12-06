@@ -70,6 +70,35 @@ class Bank:
 
         return customers   
 
+    def change_rep(self, amount):
+        self.reputation = max(0, min(100, self.reputation + amount))
+
+    def handle_deposit(self, c, approved):
+        if approved:
+            if c.account is None:
+                acct = Account(c.name, 0, c.id_number)
+                c.account = acct
+                self.accounts.append(acct)
+            c.account.balance += c.amount
+            self.cash += c.amount
+            self.change_rep(1)
+            return f"Deposited ${c.amount:,} for {c.name}."
+        else:
+            self.change_rep(-2)
+            return f"{c.name} takes their money to another bank."
+
+    def handle_withdrawal(self, c, approved):
+        if approved:
+            if self.cash < c.amount:
+                self.change_rep(-10)
+                return "The vault doesn't have enough cash! Your other clients are worried..."
+            self.cash -= c.amount
+            c.account.balance -= c.amount
+            return f"Paid {c.name} ${c.amount:,}."
+        else:
+            self.change_rep(-6)
+            return f"Your customers are angry you refused to pay someone back the money you owe them."
+        
     def show_ledger(self):
         print("----- LEDGER -----")
         print(f"Day:                    {self.day}/{GAME_DAYS}")
