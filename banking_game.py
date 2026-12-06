@@ -28,6 +28,8 @@ def play():
     bank = Bank()
     while bank.day <= GAME_DAYS:
         print(f"\n========== DAY {bank.day} ==========")
+        for m in bank.start_day():
+            print(m)
         for c in bank.todays_customers():
             show_customer(c)
             choice = ask("approve[a]   deny[d]   ledger[l] >", ["a", "d", "l"])
