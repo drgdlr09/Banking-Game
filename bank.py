@@ -3,8 +3,27 @@ import random
 GAME_DAYS = 30
 STARTING_CASH = 15000
 
+BASE_RATE = 0.05
+LOAN_SPREAD = 0.06
+
 FIRST = ["John", "Brian", "Alex", "Chris", "Emily", "Bob", "David", "Jimmy", "Laura", "Sarah", "Bea", "Dev", "Beth", "Evelyn", "Charlie"]
 LAST = ["Smith", "Johnson", "Patel", "Brown", "Liu", "Parker", "Miller", "Green", "Jones", "Garcia", "Potts", "Wilson", "Arthur", "Davis", "White"]
+JOBS = {
+    "Teacher": (3200, 4500), 
+    "Nurse": (4000, 6000), 
+    "Factory worker": (2800, 4000),
+    "Software developer": (6000, 10000),
+    "Retail clerk": (2000, 2800),
+    "Delivery driver": (2200, 3200),
+    }
+PURPOSES = {
+    "Buy a car": 0.0,
+    "Home repairs": 0.0,
+    "College tuition": 0.02,
+    "Start a food truck business": 0.06,
+    "Pay off other debts": 0.08,
+    "Rather not say": 0.12,
+    }
 
 def make_id():
     return f"{random.randint(100, 999)}-{random.randint(1000, 9999)}"
@@ -42,6 +61,7 @@ class Account:
         self.name = name
         self.balance = balance
         self.id_number = id_number
+
 
 class Bank:
     def __init__(self):
@@ -96,13 +116,52 @@ class Bank:
             c = Customer("deposit", name, name, make_id(), amount)
         return c
 
+    def make_loan(self):
+        job = random.choice(list(JOBS))
+        low, high = JOBS[job]
+        income = random.randint(low, high)
+
+        stated = income
+        if random.random() < 0.2:
+            stated = int(income * random.uniform(1.3, 2.0))
+
+        score = int(random.gauss(670, 85))
+        score = max(350, min(850, score))
+
+        amount = random.randrange(1000, 12001, 500)
+        purpose = random.choice(list(PURPOSES))
+        term = random.choice([10, 12, 15, 20])
+        rate = BASE_RATE + LOAN_SPREAD + max(0, 760 - score) / 1500
+
+        risk = 0.03 + max(0, 720 - score) / 400 * 0.45
+        if amount / income > 2:
+            risk += min(0.4, 0.06 * (amount / income - 2))
+        if stated > income * 1.15:
+            risk += 0.20
+        risk += PURPOSES[purpose]
+        risk = max(0.01, min(0.9, risk))
+
+        name = random_name()
+        c = Customer("loan", name, name, make_id(), amount)
+        c.job = job
+        c.stated_income = stated
+        c.paystub_income = income
+        c.credit_score = score
+        c.purpose = purpose
+        c.term = term
+        c.rate = rate
+        c.risk = risk
+        return c
+
     def todays_customers(self):
         customers = []
         count = random.randint(4, 6)
         for i in range(count):
-            kind = random.choice(["deposit", "withdraw"])
+            kind = random.choice(["deposit", "withdraw", "loan"])
             if kind == "withdraw" and len(self.accounts) > 0:
                 customers.append(self.make_withdrawal())
+            elif kind == "loan":
+                customers.append(self.make_loan())
             else:
                 customers.append(self.make_deposit())
 
@@ -155,7 +214,37 @@ class Bank:
             return f"Paid {c.name} ${c.amount:,}, but they only had #{paid_from_account:,}. You lost ${lost:,}!"
 
         return f"Paid {c.name} ${c.amount:,}."
-        
+
+    def handle_loan(self, c, choice):
+        if choice == "d":
+            if c.risk < 0.12:
+                self.change_rep(-2)
+                return f"{c.name} looked like a safe borrower. They go to a rival bank instead."
+            return f"Loan denied. {c.name} leaves."
+    
+        amount = c.amount
+        risk = c.risk
+        if choice == "h":
+            amount = c.amount // 2
+            risk = c.risk * 0.8
+
+        if self.cash < amount:
+            return "You don't have enough cash in the vault to lend that!"
+
+        self.cash -= amount
+        self.loans.append(Loan(c.name, amount, c.rate, c.term, risk))
+        self.change_rep(1)
+        return f"Lent ${amount} to {c.name} at {c.rate:.1%} over {c.term} days."
+
+    def loan_book(self):
+        total = 0
+        for loan in self.loans:
+            total += loan.amount_left()
+        return total
+
+    def net_worth(self):
+        return self.cahs + self.loan_book() - self.total_deposits()
+
     def start_day(self):
         messages = []
         for name, amount in self.complaints:
@@ -167,10 +256,11 @@ class Bank:
     def show_ledger(self):
         print("----- LEDGER -----")
         print(f"Day:                    {self.day}/{GAME_DAYS}")
-        print(f"Cash in vault:          ${self.cash:,}")
+        print(f"Cash in vault:          ${self.cash:,.0f}")
         print(f"Owed to depositors:     ${self.total_deposits():,}")
-        print(f"Net worth:              ${self.net_worth():,}")
+        print(f"Net worth:              ${self.net_worth():,.0f}")
         print(f"Reputation:             {self.reputation}/100")
+        print(f"Loans outstanding:      ${self.loan_book:,.0f}  ({len(self.loans)} loans)")
 
 
 class Customer:
@@ -182,10 +272,41 @@ class Customer:
         self.amount = amount
         self.impostor = False
         self.account = None
+        self.job = ""
+        self.stated_income = 0
+        self.paystub_income = 0
+        self.credit_score = 0
+        self.purpose = ""
+        self.term = 0
+        self.rate = 0.0
+        self.risk = 0.0
 
     def __str__(self):
         return f"{self.kind.upper()}: {self.name} wants ${self.amount:,}"
-    
+
+
+class Loan:
+    def __init__(self, borrower, principal, rate, term, risk):
+        self.borrower = borrower
+        self.principal = principal
+        self.rate = rate
+        self.term = term
+        self.risk = risk
+        self.days_paid = 0
+
+    def payment(self):
+        one_day_payment = self.principal * (1 + self.rate) / self.term
+        return one_day_payment
+
+    def amount_left(self):
+        principal_owed = self.principal * (self.term - self.days_paid) / self.term
+        return principal_owed
+
+    def is_paid_off(self):
+        return self.days_paid >= self.term
+
+
+
 if __name__ == "__main__":  
     bank = Bank()
     bank.show_ledger()
