@@ -3,8 +3,8 @@ import random
 GAME_DAYS = 30
 STARTING_CASH = 15000
 
-BASE_RATE = 0.05
 LOAN_SPREAD = 0.06
+STAFF_WAGES = 100
 
 FIRST = ["John", "Brian", "Alex", "Chris", "Emily", "Bob", "David", "Jimmy", "Laura", "Sarah", "Bea", "Dev", "Beth", "Evelyn", "Charlie"]
 LAST = ["Smith", "Johnson", "Patel", "Brown", "Liu", "Parker", "Miller", "Green", "Jones", "Garcia", "Potts", "Wilson", "Arthur", "Davis", "White"]
@@ -67,9 +67,16 @@ class Bank:
     def __init__(self):
         self.day = 1
         self.reputation = 50
+        self.reserve_ratio = 0.1
+        self.base_rate = 0.05
         self.accounts = []
         self.loans = []
         self.complaints = []
+        self.default_mult = 1.0
+        self.deposit_mult = 1.0
+        self.withdraw_mult = 1.0
+        self.loan_mult = 1.0
+        self.next_news_day = 3
 
         for i in range(10):
             acct = Account(random_name(), random.randint(1000, 8000), make_id())
@@ -83,8 +90,7 @@ class Bank:
             total += acct.balance
         return total
 
-    def net_worth(self):
-        return self.cash - self.total_deposits()
+
 
     def make_withdrawal(self):
         acct = random.choice(self.accounts)
@@ -94,7 +100,7 @@ class Bank:
 
         roll = random.random()
         if roll < 0.1:
-            c.imposter = True
+            c.impostor = True
             if random.random() < 0.5:
                 c.id_name = similar_name(acct.name)
             else:
@@ -131,7 +137,7 @@ class Bank:
         amount = random.randrange(1000, 12001, 500)
         purpose = random.choice(list(PURPOSES))
         term = random.choice([10, 12, 15, 20])
-        rate = BASE_RATE + LOAN_SPREAD + max(0, 760 - score) / 1500
+        rate = self.base_rate + LOAN_SPREAD + max(0, 760 - score) / 1500
 
         risk = 0.03 + max(0, 720 - score) / 400 * 0.45
         if amount / income > 2:
@@ -157,7 +163,8 @@ class Bank:
         customers = []
         count = random.randint(4, 6)
         for i in range(count):
-            kind = random.choice(["deposit", "withdraw", "loan"])
+            weights = [3 * self.deposit_mult, 2.5 * self.withdraw_mult, 2.5 * self.loan_mult]
+            kind = random.choices(["deposit", "withdraw", "loan"], weights = weights)[0]
             if kind == "withdraw" and len(self.accounts) > 0:
                 customers.append(self.make_withdrawal())
             elif kind == "loan":
@@ -208,10 +215,10 @@ class Bank:
         c.account.balance -= paid_from_account
         lost = c.amount - paid_from_account
         if c.account.balance <= 0 and c.account in self.accounts:
-            self.acounts.remove(c.account)
+            self.accounts.remove(c.account)
 
         if lost > 0:
-            return f"Paid {c.name} ${c.amount:,}, but they only had #{paid_from_account:,}. You lost ${lost:,}!"
+            return f"Paid {c.name} ${c.amount:,}, but they only had ${paid_from_account:,}. You lost ${lost:,}!"
 
         return f"Paid {c.name} ${c.amount:,}."
 
@@ -234,7 +241,7 @@ class Bank:
         self.cash -= amount
         self.loans.append(Loan(c.name, amount, c.rate, c.term, risk))
         self.change_rep(1)
-        return f"Lent ${amount} to {c.name} at {c.rate:.1%} over {c.term} days."
+        return f"Lent ${amount:,} to {c.name} at {c.rate:.1%} over {c.term} days."
 
     def loan_book(self):
         total = 0
@@ -243,7 +250,7 @@ class Bank:
         return total
 
     def net_worth(self):
-        return self.cahs + self.loan_book() - self.total_deposits()
+        return self.cash + self.loan_book() - self.total_deposits()
 
     def start_day(self):
         messages = []
@@ -251,8 +258,105 @@ class Bank:
             messages.append(f"{name} says they never withdrew ${amount:,}! You paid an impostor!!")
             self.change_rep(-4)
         self.complaints = []
+
+        paid_today = 0
+        for loan in self.loans[:]:
+            chance = min(0.95, loan.risk * self.default_mult)
+            daily_chance = 1 - (1 - chance) ** (1 / loan.term)
+            if random.random() < daily_chance:
+                lost = loan.amount_left()
+                self.loans.remove(loan)
+                messages.append(f"{loan.borrower} defaulted! You lost ${lost:,.0f}.")
+            else:
+                pay = loan.payment()
+                self.cash += pay
+                paid_today += pay
+                loan.days_paid += 1
+                if loan.is_paid_off():
+                    self.loans.remove(loan)
+                    self.change_rep(1)
+                    messages.append(f"{loan.borrower} paid off their loan!")
+        if paid_today > 0:
+            messages.insert(0, f"Loan payments received ${paid_today:,.0f}")
+
+        if self.day >= self.next_news_day:
+            events = [self.news_recession, self.news_expansion, self.news_reserve_up, self.news_reserve_down, self.news_rate_hike, self.news_rate_cut, self.news_inflation, self.news_bank_run]
+            event = random.choice(events)
+            messages += event()
+            self.next_news_day = self.day + random.randint(2, 7)
+
         return messages
+
+    def required_reserves(self):
+        return self.reserve_ratio * self.total_deposits()
+
+    def end_day(self):
+        messages = []
+
+        interest = self.total_deposits() * self.base_rate * 0.01
+        self.cash -= STAFF_WAGES + interest
+        messages.append(f"Paid staff ${STAFF_WAGES} and depositor interest ${interest:,.0f}.")
+
+        need = self.required_reserves()
+        if self.cash < need:
+            fine = 50 + 0.1 * (need - self.cash)
+            self.cash -= fine
+            self.change_rep(-3)
+            messages.append(f"RESERVE VIOLATION! You needed ${need:,.0f}, but only had ${self.cash:,.0f}. You were fined ${fine:,.0f}.")
+        else:
+            messages.append(f"Reserves OK (${self.cash:,.0f} in vault, ${need:,.0f} required).")
+
+        self.default_mult += (1 - self.default_mult) * 0.15
+        self.withdraw_mult += (1 - self.withdraw_mult) * 0.15
+        self.deposit_mult += (1 - self.deposit_mult) * 0.15
+        self.loan_mult += (1 - self.loan_mult) * 0.15
+
+        return messages
+
+    def news_recession(self):
+        self.default_mult *= 1.8
+        self.withdraw_mult *= 1.3
+        self.deposit_mult *= 0.7
+        return ["NEWS FLASH: RECESSION HITS THE REGION", "Layoffs everywhere. Borrowers are much more likely to default."]
+
+    def news_expansion(self):
+        self.default_mult *= 0.6
+        self.loan_mult *= 1.3
+        self.deposit_mult *= 1.4
+        return ["NEWS FLASH: ECONOMY IS BOOMING!", "People are making a lot of money and want to put more money in the bank and apply for loans."]
+
+    def news_reserve_up(self):
+        old = self.reserve_ratio
+        self.reserve_ratio = min(0.3, self.reserve_ratio + 0.05)
+        return ["NEWS FLASH: FED RAISES RESERVE REQUIREMENT: WHAT DOES THIS MEAN FOR BANKS?", f"Banks must now keep {self.reserve_ratio:.0%} of deposits in the vault (was {old:.0%} before)."]
+
+    def news_reserve_down(self):
+        old = self.reserve_ratio
+        self.reserve_ratio = max(0.05, self.reserve_ratio - 0.05)
+        return ["NEWS FLASH: FED LOWERS RESERVE REQUIREMENT: WHAT HAPPENS TO THE BANKS?", f"Banks must now keep {self.reserve_ratio:.0%} of deposits in the vault (was {old:.0%} before)."]
         
+    def news_rate_hike(self):
+        self.base_rate += 0.02
+        self.loan_mult *= 0.7
+        self.deposit_mult *= 1.4
+        return ["NEWS FLASH: CENTRAL BANK HIKES INTEREST RATES: ECONOMISTS ADVISE AGAINST BORROWING", f"Base rate is now {self.base_rate:.0%}. New loans will earn more, but less people want to borrow."]
+
+    def news_rate_cut(self):
+        self.base_rate = max(0.01, self.base_rate - 0.02)
+        self.loan_mult *= 1.5
+        self.deposit_mult *= 0.8
+        return ["NEWS FLASH: CENTRAL BANK LOWERS INTEREST RATES: BORROWERS OVERJOYED", f"Base rate is now {self.base_rate:.0%}. New loans will earn less, but more people want to borrow."]
+
+    def news_inflation(self):
+        self.withdraw_mult *= 1.6
+        self.loan_mult *= 1.3
+        self.base_rate += 0.01
+        return ["NEWS FLASH: INFLATION ARRIVES! HOW WILL THIS AFFECT YOUR MONEY?", "Prices rise, so people pull cash out and borrow more."]
+
+    def news_bank_run(self):
+        self.withdraw_mult *= 2.5
+        return ["NEWS FLASH: A BANK'S WORST NIGHTMARE!? PEOPLE RUSH TO BANKS TO TAKE OUT THEIR MONEY", "Panic! Everyone wants their money."]
+    
     def show_ledger(self):
         print("----- LEDGER -----")
         print(f"Day:                    {self.day}/{GAME_DAYS}")
@@ -260,7 +364,8 @@ class Bank:
         print(f"Owed to depositors:     ${self.total_deposits():,}")
         print(f"Net worth:              ${self.net_worth():,.0f}")
         print(f"Reputation:             {self.reputation}/100")
-        print(f"Loans outstanding:      ${self.loan_book:,.0f}  ({len(self.loans)} loans)")
+        print(f"Loans outstanding:      ${self.loan_book():,.0f}  ({len(self.loans)} loans)")
+        print(f"Reserves needed:        ${self.required_reserves():,.0f}   ({self.reserve_ratio:.0%} of deposits)")
 
 
 class Customer:

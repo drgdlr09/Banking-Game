@@ -57,17 +57,22 @@ def play():
                 prompt = ask("approve[a]  deny[d]   ledger[l] >")
                 options = ["a", "d", "l"]
 
+            choice = ask(prompt, options)
             while choice == "l":
                 bank.show_ledger()
                 choice = ask(prompt, options)
 
-            if choice == "loan":
+            if c.kind == "loan":
                 message = bank.handle_loan(c, choice)
             elif c.kind == "deposit":
                 message = bank.handle_deposit(c, choice == "a")
             else:
                 message = bank.handle_withdrawal(c, choice == "a")
             print(message)
+
+        print("\n [ CLOSING TIME ] ")
+        for m in bank.end_day():
+            print(m)
 
         bank.show_ledger()
         input("\n[ENTER] for next day.")
