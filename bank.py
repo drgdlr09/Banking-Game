@@ -77,6 +77,17 @@ class Bank:
         self.withdraw_mult = 1.0
         self.loan_mult = 1.0
         self.next_news_day = 3
+        self.failed_payments = 0
+        self.stats = {
+            "loans_made": 0,
+            "loans_repaid": 0,
+            "defaults": 0,
+            "interest_earned": 0,
+            "losses": 0,
+            "fines": 0,
+            "frauds_caught": 0,
+            "frauds_missed": 0,
+            }
 
         for i in range(10):
             acct = Account(random_name(), random.randint(1000, 8000), make_id())
@@ -195,6 +206,7 @@ class Bank:
         has_enough = c.amount <= c.account.balance
         if not approved:
             if c.impostor:
+                self.stats["frauds_caught"] += 1
                 return "Good catch! The ID doesn't match. The impostor runs off."
             if not has_enough:
                 return f"Correct! {c.name} only has ${c.account.balance:,}"
@@ -203,12 +215,15 @@ class Bank:
             
         if self.cash < c.amount:
             self.change_rep(-10)
+            self.failed_payments += 1
             return "The vault doesn't have enough cash! Your other clients are worried..."
             
         self.cash -= c.amount
 
         if c.impostor:
             self.complaints.append((c.account.name, c.amount))
+            self.stats["frauds_missed"] += 1
+            self.stats["losses"] += c.amount
             return f"Paid out ${c.amount:,}"
 
         paid_from_account = min(c.amount, c.account.balance)
@@ -218,6 +233,7 @@ class Bank:
             self.accounts.remove(c.account)
 
         if lost > 0:
+            self.stats["losses"] += lost
             return f"Paid {c.name} ${c.amount:,}, but they only had ${paid_from_account:,}. You lost ${lost:,}!"
 
         return f"Paid {c.name} ${c.amount:,}."
@@ -240,6 +256,7 @@ class Bank:
 
         self.cash -= amount
         self.loans.append(Loan(c.name, amount, c.rate, c.term, risk))
+        self.stats["loans_made"] += 1
         self.change_rep(1)
         return f"Lent ${amount:,} to {c.name} at {c.rate:.1%} over {c.term} days."
 
@@ -265,14 +282,18 @@ class Bank:
             daily_chance = 1 - (1 - chance) ** (1 / loan.term)
             if random.random() < daily_chance:
                 lost = loan.amount_left()
+                self.stats["defaults"] += 1
+                self.stats["losses"] += lost
                 self.loans.remove(loan)
                 messages.append(f"{loan.borrower} defaulted! You lost ${lost:,.0f}.")
             else:
                 pay = loan.payment()
                 self.cash += pay
                 paid_today += pay
+                self.stats["interest_earned"] += pay - loan.principal / loan.term
                 loan.days_paid += 1
                 if loan.is_paid_off():
+                    self.stats["loans_repaid"] += 1
                     self.loans.remove(loan)
                     self.change_rep(1)
                     messages.append(f"{loan.borrower} paid off their loan!")
@@ -301,6 +322,7 @@ class Bank:
         if self.cash < need:
             fine = 50 + 0.1 * (need - self.cash)
             self.cash -= fine
+            self.stats["fines"] += fine
             self.change_rep(-3)
             messages.append(f"RESERVE VIOLATION! You needed ${need:,.0f}, but only had ${self.cash:,.0f}. You were fined ${fine:,.0f}.")
         else:
@@ -356,6 +378,15 @@ class Bank:
     def news_bank_run(self):
         self.withdraw_mult *= 2.5
         return ["NEWS FLASH: A BANK'S WORST NIGHTMARE!? PEOPLE RUSH TO BANKS TO TAKE OUT THEIR MONEY", "Panic! Everyone wants their money."]
+
+    def check_game_over(self):
+        if self.net_worth() < 0:
+            return "insolvent"
+        if self.reputation <= 0:
+            return "reputation"
+        if self.failed_payments >= 3:
+            return "bank_run"
+        return None
     
     def show_ledger(self):
         print("----- LEDGER -----")
@@ -411,11 +442,16 @@ class Loan:
         return self.days_paid >= self.term
 
 
-
-if __name__ == "__main__":  
-    bank = Bank()
-    bank.show_ledger()
-    for c in bank.todays_customers():
-        print(c, "| has account:", c.account is not None)
+def final_rank(growth):
+    if growth >= 15000:
+        return "Brilliant Banker"
+    elif growth >= 8000:
+        return "Pillar of the Community"
+    elif growth >= 3000:
+        return "Solid Banker"
+    elif growth >= 0:
+        return "Making Ends Meets"
+    else:
+        return "Barely Afloat"
 
     
