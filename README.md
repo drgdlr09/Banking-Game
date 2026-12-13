@@ -1,5 +1,5 @@
 # The Daily Ledger
-The Daily Ledger is a banking game where you decide who can deposit, take out loans, and withdraw cash with your bank. The goal is to keep your bank open for 30 days, which might get difficult because you'll be dealing with impostors posing as clients and news flashes that progressively get more chaotic as the days pass.
+The Daily Ledger is a banking game where you decide who can deposit, take out loans, and withdraw cash with your small-town bank. The goal is to keep your bank open for 30 days, which might get difficult because you'll be dealing with impostors posing as clients and news flashes that progressively get more chaotic as the days pass.
 
 <img width="968" height="737" alt="Screenshot 2026-12-13 at 12 04 31 PM" src="https://github.com/user-attachments/assets/52716920-c797-4cfb-aac7-65979ce5b298" />
 <img width="965" height="720" alt="Screenshot 2026-12-13 at 12 05 40 PM" src="https://github.com/user-attachments/assets/465052ee-e749-487d-b465-f919ead71632" />
