@@ -15,3 +15,9 @@ https://drg-dlr09.itch.io/the-daily-ledger
 # Built Using
 - Python
 - Pyxel
+
+# Future Improvements
+- Add some more news flash events
+- Add some more client names, jobs, purposes, etc.
+- Make sprites for clients so players can see them
+- Give clients some funny voice lines
