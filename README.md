@@ -21,3 +21,5 @@ https://drg-dlr09.itch.io/the-daily-ledger
 - Add some more client names, jobs, purposes, etc.
 - Make sprites for clients so players can see them
 - Give clients some funny voice lines
+
+Made for MFG Gambler's Jam
