@@ -76,6 +76,8 @@ def play():
         print(f"\n========== DAY {bank.day} ==========")
         for m in bank.start_day():
             print(m)
+        for m in bank.todays_news:
+            print(m)
         for c in bank.todays_customers():
             show_customer(c)
             if c.kind == "loan":

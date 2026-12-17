@@ -105,7 +105,7 @@ class Bank:
 
     def make_withdrawal(self):
         acct = random.choice(self.accounts)
-        amount = min(acct.balance, random.randint(100, 3000))
+        amount = int(min(acct.balance, int(random.randint(100, 3000)) * self.chaos_scale()))
         c = Customer("withdraw", acct.name, acct.name, acct.id_number, amount)
         c.account = acct
 
@@ -123,8 +123,8 @@ class Bank:
 
 
     def make_deposit(self):
-        amount = random.randint(100, 5000)
-        if random.random() < 0.6:
+        amount = int(random.randint(100, 5000) * self.chaos_scale())
+        if len(self.accounts) > 0 and random.random() < 0.6:
             acct = random.choice(self.accounts)
             c = Customer("deposit", acct.name, acct.name, acct.id_number, amount)
             c.account = acct
@@ -145,7 +145,7 @@ class Bank:
         score = int(random.gauss(670, 85))
         score = max(350, min(850, score))
 
-        amount = random.randrange(1000, 12001, 500)
+        amount = int(random.randrange(1000, 12001, 500) * self.chaos_scale())
         purpose = random.choice(list(PURPOSES))
         term = random.choice([10, 12, 15, 20])
         rate = self.base_rate + LOAN_SPREAD + max(0, 760 - score) / 1500
@@ -172,7 +172,7 @@ class Bank:
 
     def todays_customers(self):
         customers = []
-        count = random.randint(4, 6)
+        count = random.randint(4, 6) + self.chaos() // 3
         for i in range(count):
             weights = [3 * self.deposit_mult, 2.5 * self.withdraw_mult, 2.5 * self.loan_mult]
             kind = random.choices(["deposit", "withdraw", "loan"], weights = weights)[0]
@@ -270,6 +270,7 @@ class Bank:
         return self.cash + self.loan_book() - self.total_deposits()
 
     def start_day(self):
+        self.todays_news = []
         messages = []
         for name, amount in self.complaints:
             messages.append(f"{name} says they never withdrew ${amount:,}! You paid an impostor!!")
@@ -302,9 +303,22 @@ class Bank:
 
         if self.day >= self.next_news_day:
             events = [self.news_recession, self.news_expansion, self.news_reserve_up, self.news_reserve_down, self.news_rate_hike, self.news_rate_cut, self.news_inflation, self.news_bank_run]
+            if self.chaos() >= 7:
+                events += [self.news_hyperinflation, self.news_gold_rush, self.news_pet_takeover]
             event = random.choice(events)
-            messages += event()
-            self.next_news_day = self.day + random.randint(2, 7)
+            self.todays_news = event()
+
+            boost = 1 + self.chaos() / 10
+            self.default_mult = 1 + (self.default_mult - 1) * boost
+            self.withdraw_mult = 1 + (self.withdraw_mult - 1) * boost
+            self.deposit_mult = 1 + (self.deposit_mult - 1) * boost
+            self.loan_mult = 1 + (self.loan_mult - 1) * boost
+            self.default_mult = max(0.3, min(2.2, self.default_mult))
+            self.withdraw_mult = max(0.3, min(4, self.withdraw_mult))
+            self.deposit_mult = max(0.3, min(4, self.deposit_mult))
+            self.loan_mult = max(0.3, min(4, self.loan_mult))
+            self.base_rate = min(0.15, self.base_rate)
+            self.next_news_day = self.day + max(1, 4 - self.chaos() // 3)
 
         return messages
 
@@ -379,6 +393,21 @@ class Bank:
         self.withdraw_mult *= 2.5
         return ["NEWS FLASH: A BANK'S WORST NIGHTMARE!? PEOPLE RUSH TO BANKS TO TAKE OUT THEIR MONEY", "Panic! Everyone wants their money."]
 
+    def news_hyperinflation(self):
+        self.withdraw_mult *= 2.5
+        self.loan_mult *= 2
+        self.base_rate += 0.05
+        return ["NEWS FLASH: HYPERINFLATION! A LOAF OF BREAD NOW COSTS $700", "Everyone wants cash NOW and loans NOW to afford to buy stuff."]
+
+    def news_gold_rush(self):
+        self.deposit_mult *= 3
+        return ["NEWS FLASH: GOLD FOUND UNDER TOWN HALL", "Nearly half the towns residents are rich now and want to deposit their money."]
+
+    def news_pet_takeover(self):
+        old = self.reserve_ratio
+        self.reserve_ratio = random.choice([0.05, 0.15, 0.25, 0.3])
+        return ["NEWS FLASH: CENTRAL BANK FIRES ALL ITS ECONOMISTS AND REPLACES THEM WITH CATS AND DOGS", f"A poodle has set the reserve ratio to {self.reserve_ratio:.0%}. Who's a good boy?"]
+
     def check_game_over(self):
         if self.net_worth() < 0:
             return "insolvent"
@@ -387,6 +416,12 @@ class Bank:
         if self.failed_payments >= 3:
             return "bank_run"
         return None
+
+    def chaos(self):
+        return min(11, 1 + (self.day - 1) * 10 // (GAME_DAYS - 1))
+
+    def chaos_scale(self):
+        return 1 + (self.chaos() - 1) * 0.1
     
     def show_ledger(self):
         print("----- LEDGER -----")
@@ -454,4 +489,4 @@ def final_rank(growth):
     else:
         return "Barely Afloat"
 
-    
+
